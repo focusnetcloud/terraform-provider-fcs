@@ -3,28 +3,16 @@
 FCS derives the private Harbor project from the tenant token. A Terraform
 configuration never selects an arbitrary project.
 
-## 1. Create a Robot Account
+## 1. Robot accounts
 
-Apply `examples/harbor/main.tf`, then retrieve the sensitive outputs without
-printing them into CI logs:
+Robot accounts are managed by the FCS Registry plugin
+(portal: **Registry > Robot accounts**, API `/v1/projects/{project_id}/robots`).
+Create a `push_pull` robot account there and log in with its credentials
+before step 2:
 
 ```sh
-terraform output -raw harbor_robot_username > .harbor-user
-terraform output -raw harbor_robot_secret > .harbor-secret
-chmod 600 .harbor-user .harbor-secret
-
-cat .harbor-secret | docker login harbor.cloud.focusnet.de \
-  --username "$(cat .harbor-user)" \
-  --password-stdin
+docker login harbor.cloud.focusnet.de -u '<robot name>' --password-stdin
 ```
-
-Use `permission_profile = "push_pull"` only for publishers. Runtime
-credentials are created through `fcs_harbor_registry_binding` with a
-server-side fixed pull-only profile.
-
-The one-time Robot secret is sensitive, but it is still stored in Terraform
-state. Use an encrypted, access-controlled remote backend and rotate the
-credential by changing `rotation_trigger`.
 
 ## 2. Transfer container images with OCI tools
 
@@ -92,10 +80,6 @@ still references it.
 Existing FCS registry objects use their FCS UUID:
 
 ```sh
-terraform import fcs_harbor_robot_account.ci '<uuid>'
 terraform import fcs_harbor_artifact.application '<uuid>'
 terraform import fcs_harbor_registry_binding.application '<uuid>'
 ```
-
-Harbor credentials cannot be recovered during import. For an imported Robot
-Account, change `rotation_trigger` once to mint a new one-time secret.

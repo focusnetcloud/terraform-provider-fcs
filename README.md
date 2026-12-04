@@ -18,7 +18,6 @@ Current scope:
 - `fcs_published_app`
 - `fcs_environment_ingress`
 - `fcs_environment_egress`
-- `fcs_harbor_robot_account`
 - `fcs_harbor_artifact`
 - `fcs_harbor_registry_binding`
 - `fcs_quota` and `fcs_images` data sources
@@ -68,12 +67,14 @@ app publishing path. Terraform manages the public app intent; Kubernetes
 Deployment and Service objects are still managed inside the namespace or
 vcluster.
 
-The `examples/harbor` configuration manages a least-privilege Robot Account and
-registers an existing OCI artifact in the tenant's private Harbor project.
-Image bytes are transferred with standard OCI tools such as Docker, Podman,
-Skopeo, ORAS or Crane; Terraform manages credentials and digest-pinned
-lifecycle metadata, not registry layers. Destroying an artifact registration
-does not delete its Harbor manifest or layers.
+Since v0.11.0, Harbor robot accounts are managed in the FCS Registry plugin.
+See the [`fcs_harbor_robot_account` migration guide](docs/resources/harbor_robot_account.md)
+for existing Terraform state.
+
+Use `fcs_harbor_artifact` to register an existing OCI artifact in the tenant's
+private Harbor project. Transfer image bytes with standard OCI tools such as
+Docker, Podman, Skopeo, ORAS or Crane. Destroying an artifact registration
+preserves its Harbor manifest and layers.
 
 The `examples/harbor-kubernetes` configuration composes a digest-pinned Harbor
 artifact and a secret-free registry binding with the official Kubernetes

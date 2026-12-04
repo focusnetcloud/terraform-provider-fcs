@@ -8,45 +8,6 @@ import (
 	"net/url"
 )
 
-// HarborRobotAccount contains only the stable tenant-facing registry fields.
-// Secret is populated exclusively by Create and Rotate responses.
-type HarborRobotAccount struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	Description       string `json:"description"`
-	PermissionProfile string `json:"permission_profile"`
-	ExpiresInDays     int64  `json:"expires_in_days"`
-	Disabled          bool   `json:"disabled"`
-	Status            string `json:"status"`
-	Project           string `json:"project"`
-	Registry          string `json:"registry"`
-	Username          string `json:"username"`
-	Secret            string `json:"secret,omitempty"`
-	ExpiresAt         string `json:"expires_at"`
-	CreatedAt         string `json:"created_at"`
-	UpdatedAt         string `json:"updated_at"`
-}
-
-// HarborRobotAccountSpec is the create payload. The project and permissions
-// are derived and constrained server-side from the tenant token.
-type HarborRobotAccountSpec struct {
-	Name              string `json:"name"`
-	Description       string `json:"description"`
-	PermissionProfile string `json:"permission_profile"`
-	ExpiresInDays     int64  `json:"expires_in_days"`
-	Disabled          bool   `json:"disabled"`
-}
-
-// HarborRobotAccountUpdate is a full desired update payload. The resource
-// always knows every configurable field, so pointers/partial ambiguity are
-// unnecessary.
-type HarborRobotAccountUpdate struct {
-	Description       string `json:"description"`
-	PermissionProfile string `json:"permission_profile"`
-	ExpiresInDays     int64  `json:"expires_in_days"`
-	Disabled          bool   `json:"disabled"`
-}
-
 // HarborArtifact is an FCS registration of an immutable digest that already
 // exists in the tenant's Harbor project. Deleting it does not delete OCI data.
 type HarborArtifact struct {
@@ -104,14 +65,6 @@ type HarborRegistryBindingUpdate struct {
 	ServiceAccounts []string `json:"service_accounts"`
 }
 
-func harborRobotCollectionPath() string {
-	return "/v1/registry/robot-accounts"
-}
-
-func harborRobotItemPath(id string) string {
-	return harborRobotCollectionPath() + "/" + url.PathEscape(id)
-}
-
 func harborArtifactCollectionPath() string {
 	return "/v1/registry/artifacts"
 }
@@ -126,17 +79,6 @@ func harborRegistryBindingCollectionPath() string {
 
 func harborRegistryBindingItemPath(id string) string {
 	return harborRegistryBindingCollectionPath() + "/" + url.PathEscape(id)
-}
-
-func decodeHarborRobot(body []byte, operation string) (*HarborRobotAccount, error) {
-	var robot HarborRobotAccount
-	if err := json.Unmarshal(body, &robot); err != nil {
-		return nil, fmt.Errorf("decoding Harbor robot account %s response: %w", operation, err)
-	}
-	if robot.ID == "" {
-		return nil, fmt.Errorf("Harbor robot account %s response has no id", operation)
-	}
-	return &robot, nil
 }
 
 func decodeHarborArtifact(body []byte, operation string) (*HarborArtifact, error) {
@@ -165,104 +107,6 @@ func decodeHarborRegistryBinding(
 		return nil, fmt.Errorf("Harbor registry binding %s response has no id", operation)
 	}
 	return &binding, nil
-}
-
-// CreateHarborRobotAccount creates a project-scoped Robot Account. The
-// returned Secret is one-time credential material and must be treated as
-// sensitive by callers.
-func (c *Client) CreateHarborRobotAccount(
-	ctx context.Context,
-	spec HarborRobotAccountSpec,
-) (*HarborRobotAccount, error) {
-	status, body, err := c.do(ctx, http.MethodPost, harborRobotCollectionPath(), spec)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusCreated {
-		return nil, apiError(status, body)
-	}
-	robot, err := decodeHarborRobot(body, "create")
-	if err != nil {
-		return nil, err
-	}
-	if robot.Secret == "" {
-		return nil, fmt.Errorf("Harbor robot account create response has no one-time secret")
-	}
-	return robot, nil
-}
-
-// GetHarborRobotAccount reads secret-free account metadata.
-func (c *Client) GetHarborRobotAccount(
-	ctx context.Context,
-	id string,
-) (*HarborRobotAccount, error) {
-	status, body, err := c.do(ctx, http.MethodGet, harborRobotItemPath(id), nil)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK {
-		return nil, apiError(status, body)
-	}
-	return decodeHarborRobot(body, "read")
-}
-
-// UpdateHarborRobotAccount updates mutable account metadata and permissions
-// in place. The response never contains credential material.
-func (c *Client) UpdateHarborRobotAccount(
-	ctx context.Context,
-	id string,
-	update HarborRobotAccountUpdate,
-) (*HarborRobotAccount, error) {
-	status, body, err := c.do(ctx, http.MethodPatch, harborRobotItemPath(id), update)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK {
-		return nil, apiError(status, body)
-	}
-	return decodeHarborRobot(body, "update")
-}
-
-// RotateHarborRobotAccount rotates the Secret and returns it once.
-func (c *Client) RotateHarborRobotAccount(
-	ctx context.Context,
-	id string,
-) (*HarborRobotAccount, error) {
-	status, body, err := c.do(
-		ctx,
-		http.MethodPost,
-		harborRobotItemPath(id)+"/rotations",
-		nil,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusCreated {
-		return nil, apiError(status, body)
-	}
-	robot, err := decodeHarborRobot(body, "rotation")
-	if err != nil {
-		return nil, err
-	}
-	if robot.Secret == "" {
-		return nil, fmt.Errorf("Harbor robot account rotation response has no one-time secret")
-	}
-	return robot, nil
-}
-
-// DeleteHarborRobotAccount revokes an account. 404 is idempotent because the
-// resource is already absent from the tenant's active view.
-func (c *Client) DeleteHarborRobotAccount(ctx context.Context, id string) error {
-	status, body, err := c.do(ctx, http.MethodDelete, harborRobotItemPath(id), nil)
-	if err != nil {
-		return err
-	}
-	switch status {
-	case http.StatusNoContent, http.StatusNotFound:
-		return nil
-	default:
-		return apiError(status, body)
-	}
 }
 
 // CreateHarborArtifact registers an existing tag or digest. HTTP 200 is the
