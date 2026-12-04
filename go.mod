@@ -3,7 +3,7 @@
 // sync if the module path ever changes.
 module github.com/focusnetcloud/terraform-provider-fcs
 
-go 1.26.5
+go 1.27.4
 
 require (
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
