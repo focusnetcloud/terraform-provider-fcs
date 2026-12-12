@@ -2,8 +2,8 @@ package provider
 
 // Poll-to-ready / poll-to-gone helpers for the cluster resources. Create is
 // async: 202 + status=provisioning; the client polls GET until
-// status=active|error; teardown polls until 404/destroyed so terraform's
-// dependency ordering stays correct on environment destroy).
+// status=active|error or a capacity wait; teardown polls until 404/destroyed so
+// Terraform's dependency ordering stays correct on environment destroy.
 
 import (
 	"context"
@@ -23,7 +23,7 @@ func jitter(interval time.Duration) time.Duration {
 	return time.Duration(float64(interval) * (0.8 + 0.4*rand.Float64()))
 }
 
-// waitForClusterActive polls GET .../clusters/{id} until status=active.
+// waitForClusterActive polls GET .../clusters/{id} until active or a capacity wait.
 // It returns an error when the cluster enters status=error (or another
 // terminal teardown status), the timeout elapses, or ctx is cancelled.
 // The last seen cluster is returned alongside the error when available.
@@ -58,6 +58,9 @@ func waitForClusterActive(ctx context.Context, c *client.Client, envID, clusterI
 					clusterID, diagnosticSuffix(cl.ProvisioningDiagnostics))
 			case "offboarding", "destroyed":
 				return cl, fmt.Errorf("cluster %s unexpectedly entered teardown status %q while waiting for active", clusterID, cl.Status)
+			}
+			if cl.WaitReason != "" {
+				return cl, nil
 			}
 			lastStatus = cl.Status
 			lastDiagnostics = cl.ProvisioningDiagnostics

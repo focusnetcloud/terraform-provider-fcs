@@ -119,6 +119,13 @@ func (p *fcsProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewPublishedAppResource,
 		NewIngressResource,
 		NewEgressResource,
+		NewNATSNATRuleResource,
+		NewNATIPsecTunnelResource,
+		NewNATConnectionRuleResource,
+		NewNATStaticRouteResource,
+		NewNATEgressRuleResource,
+		NewNATEgressDefaultResource,
+		NewNATIngressDefaultResource,
 		NewHarborRobotAccountResource,
 		NewHarborArtifactResource,
 		NewHarborRegistryBindingResource,
@@ -129,6 +136,9 @@ func (p *fcsProvider) DataSources(_ context.Context) []func() datasource.DataSou
 	return []func() datasource.DataSource{
 		NewQuotaDataSource,
 		NewImagesDataSource,
+		NewNATGatewaysDataSource,
+		NewNATGatewayDataSource,
+		NewNATGatewayUplinkAddonsDataSource,
 	}
 }
 

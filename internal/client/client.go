@@ -14,13 +14,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	defaultTimeout   = 30 * time.Second
-	defaultUserAgent = "terraform-provider-fcs"
+	defaultTimeout    = 30 * time.Second
+	defaultUserAgent  = "terraform-provider-fcs"
+	maxReplayAttempts = 8
 )
 
 // Environment mirrors the stable API fields of the Environment schema.
@@ -42,16 +44,26 @@ type EnvironmentSpec struct {
 
 // apiErrorBody is the Error schema of the contract.
 type apiErrorBody struct {
-	Detail string `json:"detail"`
-	Reason string `json:"reason"`
+	Detail        json.RawMessage `json:"detail"`
+	Reason        string          `json:"reason"`
+	Title         string          `json:"title"`
+	Code          string          `json:"code"`
+	CorrelationID string          `json:"correlation_id"`
+}
+
+type fieldError struct {
+	Code string `json:"code"`
 }
 
 // APIError is returned for every non-success response. It carries the
 // machine-readable contract fields so callers can build precise diagnostics.
 type APIError struct {
-	StatusCode int
-	Detail     string
-	Reason     string
+	StatusCode    int
+	Detail        string
+	Reason        string
+	Code          string
+	CorrelationID string
+	FieldCodes    []string
 }
 
 func (e *APIError) Error() string {
@@ -190,17 +202,36 @@ func isLoopbackHost(host string) bool {
 
 // do performs a JSON request and returns status code and raw body.
 func (c *Client) do(ctx context.Context, method, path string, payload any) (int, []byte, error) {
-	var body io.Reader
+	status, body, _, err := c.doWith(ctx, method, path, RequestOptions{}, payload)
+	return status, body, err
+}
+
+// RequestOptions contains the metadata that must remain stable on a replay.
+type RequestOptions struct {
+	IdempotencyKey string
+	IfMatch        string
+	Query          url.Values
+}
+
+func (c *Client) doWith(ctx context.Context, method, path string, opts RequestOptions, payload any) (int, []byte, http.Header, error) {
+	var body []byte
 	if payload != nil {
 		buf, err := json.Marshal(payload)
 		if err != nil {
-			return 0, nil, fmt.Errorf("encoding request body: %w", err)
+			return 0, nil, nil, fmt.Errorf("encoding request body: %w", err)
 		}
-		body = bytes.NewReader(buf)
+		body = buf
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, fmt.Errorf("building request: %w", err)
+		return 0, nil, nil, fmt.Errorf("building request: %w", err)
+	}
+	if len(opts.Query) != 0 {
+		query := req.URL.Query()
+		for key, values := range opts.Query {
+			query[key] = values
+		}
+		req.URL.RawQuery = query.Encode()
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
@@ -208,19 +239,68 @@ func (c *Client) do(ctx context.Context, method, path string, payload any) (int,
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if opts.IdempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", opts.IdempotencyKey)
+	}
+	if opts.IfMatch != "" {
+		req.Header.Set("If-Match", opts.IfMatch)
+	}
 
+	// Legacy requests stay single-attempt. Replay only requests with a key.
+	for attempt := 1; ; attempt++ {
+		request := req.Clone(ctx)
+		if len(body) != 0 {
+			request.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		status, response, headers, err := c.send(request)
+		if opts.IdempotencyKey == "" {
+			return status, response, headers, err
+		}
+		var netErr net.Error
+		apiErr := apiError(status, response)
+		inProgress := status == http.StatusConflict && apiErr.Code == "idempotency_in_progress"
+		if attempt >= maxReplayAttempts || !(inProgress || IsRetryableReadError(err) || errors.As(err, &netErr) || status >= 500) {
+			return status, response, headers, err
+		}
+		if ctx.Err() != nil {
+			return status, response, headers, ctx.Err()
+		}
+		LogNATEvent(ctx, "http_retry", "retrying", NATErrorCode(apiErr, "nat_request_retry"), apiErr.CorrelationID, "Retrying an idempotent API request")
+		delay := retryAfter(headers.Get("Retry-After"))
+		if delay <= 0 {
+			delay = time.Duration(attempt) * 2 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return status, response, headers, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+func retryAfter(value string) time.Duration {
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if when, err := http.ParseTime(value); err == nil {
+		return time.Until(when)
+	}
+	return 0
+}
+
+func (c *Client) send(req *http.Request) (int, []byte, http.Header, error) {
 	resp, err := c.http.Do(req)
 	if err != nil {
 		// err may contain the URL but never the Authorization header.
-		return 0, nil, fmt.Errorf("calling FCS API: %w", err)
+		return 0, nil, nil, fmt.Errorf("calling FCS API: %w", err)
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return resp.StatusCode, nil, fmt.Errorf("reading API response: %w", err)
+		return resp.StatusCode, nil, resp.Header, fmt.Errorf("reading API response: %w", err)
 	}
-	return resp.StatusCode, respBody, nil
+	return resp.StatusCode, respBody, resp.Header, nil
 }
 
 // apiError builds an *APIError from a non-success response body.
@@ -228,8 +308,26 @@ func apiError(status int, body []byte) *APIError {
 	e := &APIError{StatusCode: status}
 	var parsed apiErrorBody
 	if json.Unmarshal(body, &parsed) == nil {
-		e.Detail = parsed.Detail
 		e.Reason = parsed.Reason
+		e.Code = parsed.Code
+		e.CorrelationID = parsed.CorrelationID
+		e.Detail = parsed.Title
+		if len(parsed.Detail) != 0 && json.Unmarshal(parsed.Detail, &e.Detail) != nil {
+			var detail struct {
+				Code    string       `json:"code"`
+				Message string       `json:"message"`
+				Errors  []fieldError `json:"errors"`
+			}
+			if json.Unmarshal(parsed.Detail, &detail) == nil {
+				e.Code = detail.Code
+				e.Detail = detail.Message
+				for _, field := range detail.Errors {
+					if field.Code != "" {
+						e.FieldCodes = append(e.FieldCodes, field.Code)
+					}
+				}
+			}
+		}
 	}
 	return e
 }

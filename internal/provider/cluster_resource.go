@@ -114,6 +114,17 @@ func (r *clusterResource) Metadata(_ context.Context, req resource.MetadataReque
 }
 
 func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	statusValues := "provisioning | active | resizing | error | offboarding | destroyed."
+	createTarget := "status=active"
+	capacityWaitDescription := ""
+	if r.cfg.kind == "flex" || r.cfg.dedicated {
+		statusValues = "provisioning | waiting | active | resizing | error | offboarding | destroyed."
+		createTarget += " or status=waiting"
+		capacityWaitDescription = " When the capacity pool is empty, Create succeeds with status=waiting and a warning. " +
+			"Apply resources that need fcs_cluster_kubeconfig in a follow-up apply once the cluster is active. " +
+			"The kubeconfig endpoint returns HTTP 409 before activation. A new cluster's status is unknown " +
+			"in the first plan. Use status == \"active\" in count or for_each once the status is known at plan time."
+	}
 	attrs := map[string]schema.Attribute{
 		"environment_id": schema.StringAttribute{
 			Required: true,
@@ -135,7 +146,7 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 		},
 		"status": schema.StringAttribute{
 			Computed:    true,
-			Description: "Lifecycle status: provisioning | active | resizing | error | offboarding | destroyed.",
+			Description: "Lifecycle status: " + statusValues,
 		},
 		"api_server_url": schema.StringAttribute{
 			Computed:    true,
@@ -158,9 +169,9 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 		},
 		"timeouts": timeouts.Attributes(ctx, timeouts.Opts{
 			Create: true,
-			CreateDescription: fmt.Sprintf("How long to wait for the cluster to reach status=active "+
+			CreateDescription: fmt.Sprintf("How long to wait for the cluster to reach %s "+
 				"(default %s). This is an object attribute: configure it as "+
-				"timeouts = { create = \"30m\" }; a timeouts { ... } block is invalid.", r.cfg.defaultCreateTimeout),
+				"timeouts = { create = \"30m\" }; a timeouts { ... } block is invalid.", createTarget, r.cfg.defaultCreateTimeout),
 			Delete: true,
 			DeleteDescription: fmt.Sprintf("How long to wait for the teardown to finish (GET returns 404 "+
 				"or status=destroyed; default %s). Configure it inside the same timeouts = { ... } object.", r.cfg.deleteTimeout()),
@@ -232,7 +243,7 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 	}
 
 	description := r.cfg.description + " Create is asynchronous: the provider polls until " +
-		"status=active. Destroy polls until the cluster is gone so the environment is " +
+		createTarget + "." + capacityWaitDescription + " Destroy polls until the cluster is gone so the environment is " +
 		"only torn down afterwards. Import uses <environment_id>/<cluster_id>."
 	if r.cfg.sizing || r.cfg.dedicated {
 		description += " Sizing is read back from the API and changes are applied in place; " +
@@ -425,6 +436,11 @@ func (r *clusterResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 
 	r.setClusterState(ctx, &resp.State, final, &resp.Diagnostics)
+	if final.WaitReason != "" {
+		resp.Diagnostics.AddWarning("Cluster is waiting for capacity",
+			fmt.Sprintf("Cluster %s is waiting for capacity (wait_reason=%s)%s",
+				final.ID, final.WaitReason, diagnosticSuffix(final.ProvisioningDiagnostics)))
+	}
 }
 
 func (r *clusterResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -804,11 +820,22 @@ func (r *clusterResource) ImportState(ctx context.Context, req resource.ImportSt
 // create/resize acceptance response may omit sizing while the following GET
 // includes it, so planned sizing is only replaced by a complete API snapshot.
 func (r *clusterResource) setClusterState(ctx context.Context, state *tfsdk.State, cl *client.Cluster, diags *diag.Diagnostics) {
+	status := cl.Status
+	apiServerURL := types.StringValue(cl.APIServerURL)
+	clusterCIDR := types.StringValue(cl.ClusterCIDR)
+	serviceCIDR := types.StringValue(cl.ServiceCIDR)
+	waiting := cl.WaitReason != ""
+	if waiting {
+		status = "waiting"
+		apiServerURL = types.StringNull()
+		clusterCIDR = types.StringNull()
+		serviceCIDR = types.StringNull()
+	}
 	diags.Append(state.SetAttribute(ctx, path.Root("id"), cl.ID)...)
-	diags.Append(state.SetAttribute(ctx, path.Root("status"), cl.Status)...)
-	diags.Append(state.SetAttribute(ctx, path.Root("api_server_url"), cl.APIServerURL)...)
-	diags.Append(state.SetAttribute(ctx, path.Root("cluster_cidr"), cl.ClusterCIDR)...)
-	diags.Append(state.SetAttribute(ctx, path.Root("service_cidr"), cl.ServiceCIDR)...)
+	diags.Append(state.SetAttribute(ctx, path.Root("status"), status)...)
+	diags.Append(state.SetAttribute(ctx, path.Root("api_server_url"), apiServerURL)...)
+	diags.Append(state.SetAttribute(ctx, path.Root("cluster_cidr"), clusterCIDR)...)
+	diags.Append(state.SetAttribute(ctx, path.Root("service_cidr"), serviceCIDR)...)
 	diags.Append(state.SetAttribute(ctx, path.Root("provisioning_diagnostics"), cl.ProvisioningDiagnostics)...)
 	if r.cfg.sizing {
 		var size types.String
@@ -821,7 +848,7 @@ func (r *clusterResource) setClusterState(ctx context.Context, state *tfsdk.Stat
 			diags.Append(state.SetAttribute(ctx, path.Root("vcpu"), types.Int64Null())...)
 			diags.Append(state.SetAttribute(ctx, path.Root("ram_gb"), types.Int64Null())...)
 			diags.Append(state.SetAttribute(ctx, path.Root("storage_gb"), types.Int64Null())...)
-		} else if cl.VCPU > 0 && cl.RAMGB > 0 && cl.StorageGB > 0 {
+		} else if !waiting && cl.VCPU > 0 && cl.RAMGB > 0 && cl.StorageGB > 0 {
 			diags.Append(state.SetAttribute(ctx, path.Root("vcpu"), cl.VCPU)...)
 			diags.Append(state.SetAttribute(ctx, path.Root("ram_gb"), cl.RAMGB)...)
 			diags.Append(state.SetAttribute(ctx, path.Root("storage_gb"), cl.StorageGB)...)
@@ -829,7 +856,7 @@ func (r *clusterResource) setClusterState(ctx context.Context, state *tfsdk.Stat
 			resolveUnknownInt64Attributes(ctx, state, diags, "vcpu", "ram_gb", "storage_gb")
 		}
 	}
-	if r.cfg.dedicated && cl.CPNodes > 0 && cl.CPVcpu > 0 && cl.CPRamGB > 0 && cl.PVCStorageGB > 0 {
+	if r.cfg.dedicated && !waiting && cl.CPNodes > 0 && cl.CPVcpu > 0 && cl.CPRamGB > 0 && cl.PVCStorageGB > 0 {
 		diags.Append(state.SetAttribute(ctx, path.Root("cp_nodes"), cl.CPNodes)...)
 		diags.Append(state.SetAttribute(ctx, path.Root("cp_vcpu"), cl.CPVcpu)...)
 		diags.Append(state.SetAttribute(ctx, path.Root("cp_ram_gb"), cl.CPRamGB)...)

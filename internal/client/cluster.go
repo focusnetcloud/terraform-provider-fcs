@@ -19,6 +19,7 @@ type Cluster struct {
 	ID                      string         `json:"id"`
 	Kind                    string         `json:"kind"`
 	Status                  string         `json:"status"`
+	WaitReason              string         `json:"wait_reason,omitempty"`
 	APIServerURL            string         `json:"api_server_url"`
 	ClusterCIDR             string         `json:"cluster_cidr"`
 	ServiceCIDR             string         `json:"service_cidr"`

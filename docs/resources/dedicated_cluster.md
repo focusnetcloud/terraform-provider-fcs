@@ -3,12 +3,12 @@
 page_title: "fcs_dedicated_cluster Resource - FCS"
 subcategory: ""
 description: |-
-  An FCS Dedicated cluster (a real RKE2 cluster on dedicated nodes) inside an environment. It is sized with explicit control-plane and worker node pools (cp_nodes/cp_vcpu/cp_ram_gb and worker_nodes/worker_vcpu/worker_ram_gb) rather than a t-shirt size. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
+  An FCS Dedicated cluster (a real RKE2 cluster on dedicated nodes) inside an environment. It is sized with explicit control-plane and worker node pools (cp_nodes/cp_vcpu/cp_ram_gb and worker_nodes/worker_vcpu/worker_ram_gb) rather than a t-shirt size. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active or status=waiting. When the capacity pool is empty, Create succeeds with status=waiting and a warning. Apply resources that need fcs_cluster_kubeconfig in a follow-up apply once the cluster is active. The kubeconfig endpoint returns HTTP 409 before activation. A new cluster's status is unknown in the first plan. Use status == "active" in count or for_each once the status is known at plan time. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
 ---
 
 # fcs_dedicated_cluster (Resource)
 
-An FCS Dedicated cluster (a real RKE2 cluster on dedicated nodes) inside an environment. It is sized with explicit control-plane and worker node pools (cp_nodes/cp_vcpu/cp_ram_gb and worker_nodes/worker_vcpu/worker_ram_gb) rather than a t-shirt size. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
+An FCS Dedicated cluster (a real RKE2 cluster on dedicated nodes) inside an environment. It is sized with explicit control-plane and worker node pools (cp_nodes/cp_vcpu/cp_ram_gb and worker_nodes/worker_vcpu/worker_ram_gb) rather than a t-shirt size. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active or status=waiting. When the capacity pool is empty, Create succeeds with status=waiting and a warning. Apply resources that need fcs_cluster_kubeconfig in a follow-up apply once the cluster is active. The kubeconfig endpoint returns HTTP 409 before activation. A new cluster's status is unknown in the first plan. Use status == "active" in count or for_each once the status is known at plan time. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
 
 
 
@@ -38,13 +38,13 @@ An FCS Dedicated cluster (a real RKE2 cluster on dedicated nodes) inside an envi
 - `id` (String) Server-assigned cluster ID (UUID).
 - `provisioning_diagnostics` (String) Server-provided provisioning diagnostics for asynchronous waits. Dedicated clusters include service gateway scope/status, tenant-networking pipeline, Apstra commit handoff and Rancher handoff details. This value is informational and must not be used as desired configuration.
 - `service_cidr` (String) Service CIDR (server-allocated).
-- `status` (String) Lifecycle status: provisioning | active | resizing | error | offboarding | destroyed.
+- `status` (String) Lifecycle status: provisioning | waiting | active | resizing | error | offboarding | destroyed.
 
 <a id="nestedatt--timeouts"></a>
 ### Nested Schema for `timeouts`
 
 Optional:
 
-- `create` (String) How long to wait for the cluster to reach status=active (default 30m0s). This is an object attribute: configure it as timeouts = { create = "30m" }; a timeouts { ... } block is invalid.
+- `create` (String) How long to wait for the cluster to reach status=active or status=waiting (default 30m0s). This is an object attribute: configure it as timeouts = { create = "30m" }; a timeouts { ... } block is invalid.
 - `delete` (String) How long to wait for the teardown to finish (GET returns 404 or status=destroyed; default 20m0s). Configure it inside the same timeouts = { ... } object.
 - `update` (String) How long to wait for an in-place resize to reach the requested size (default 30m0s). Configure it inside the same timeouts = { ... } object.
