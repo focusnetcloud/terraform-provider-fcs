@@ -35,7 +35,7 @@ Release and Terraform Registry publication are documented in
 
 ## Build
 
-Requires Go >= 1.26.5.
+Requires Go >= 1.27.5.
 
 ```sh
 make build      # go build ./...
@@ -61,8 +61,7 @@ namespace, one flex cluster and one dedicated cluster.
 
 The `examples/iaas-vdc` configuration covers the standalone IaaS-vDC intent
 path: one persistent environment, one service-scoped IaaS-vDC, and one VM
-network. VM placement into these networks is intentionally not shown until the
-VM broker accepts an explicit IaaS network reference.
+network. It places a VM in that network using `vdc_id` and `network_id`.
 
 The `examples/published-app` configuration covers the customer-facing Free/Flex
 app publishing path. Terraform manages the public app intent; Kubernetes
@@ -148,7 +147,7 @@ forces a replacement. Computed attributes: `id`, `status`
 > now means *persistent* — and because `ttl_seconds` is `RequiresReplace`, such a
 > config will plan a **replacement** (destroy + recreate) on upgrade. To keep an
 > existing environment ephemeral, add `ttl_seconds = 14400` explicitly before
-> upgrading. There is no backfill: persistence is opt-in going forward.
+> upgrading. There is no backfill: expiry is opt-in going forward.
 
 ## IaaS-vDC Intent Example
 

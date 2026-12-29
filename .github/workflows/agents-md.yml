@@ -1,0 +1,46 @@
+name: agents-md
+
+# Keeps AGENTS.md present and current. Pull requests only, so an outdated page never blocks a release.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  agents-md-current:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: python3 -I {0}
+        run: |
+          import datetime, pathlib, re, sys
+          DAYS = 90
+          errors = []
+          def read(name):
+              path = pathlib.Path(name)
+              return path.read_text(encoding="utf-8") if path.is_file() else ""
+          page = read("AGENTS.md")
+          if not page:
+              errors.append("AGENTS.md is missing")
+          else:
+              if "AGENTS.md" not in read("CLAUDE.md"):
+                  errors.append("CLAUDE.md is missing or does not point to AGENTS.md (one line is enough: @AGENTS.md)")
+              date = re.search(r"^(?:As of (\d{4})-(\d\d)-(\d\d)|Stand:? (\d\d)\.(\d\d)\.(\d{4}))", page, re.M)
+              if not date:
+                  errors.append("Line 'As of YYYY-MM-DD, verified against the code' is missing")
+              else:
+                  y, m, d, d2, m2, y2 = date.groups()
+                  age = (datetime.date.today() - datetime.date(int(y or y2), int(m or m2), int(d or d2))).days
+                  if age > DAYS:
+                      errors.append(f"Page is {age} days old (limit {DAYS}): verify it against the code, then update the date")
+              # Tables only: running text also names generated files and paths in other repositories.
+              tables = "\n".join(re.findall(r"^\|.*", page, re.M))
+              for path in sorted(set(re.findall(r"`([\w@+-][\w./@+-]*/[\w./@+-]*|[\w.@+-]+\.\w+)`", tables))):
+                  if not pathlib.Path(path).exists():
+                      errors.append(f"Path from the table does not exist: {path}")
+          print("\n".join("::error::" + e for e in errors) or "OK: AGENTS.md is current")
+          sys.exit(bool(errors))
