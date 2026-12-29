@@ -75,8 +75,8 @@ func vmItemPath(envID, vmID string) string {
 }
 
 // CreateVm POSTs /v1/environments/{id}/vms. 202 (newly created,
-// status=provisioning) and 200 (idempotent re-POST: a VM with this name
-// already exists in the environment) are both success.
+// status=provisioning) is success. 200 means a VM with this name already
+// exists in the environment and returns an *AlreadyExistsError.
 func (c *Client) CreateVm(ctx context.Context, envID string, spec VmSpec) (*Vm, error) {
 	status, body, err := c.do(ctx, http.MethodPost, vmCollectionPath(envID), spec)
 	if err != nil {
@@ -90,6 +90,9 @@ func (c *Client) CreateVm(ctx context.Context, envID string, spec VmSpec) (*Vm, 
 		}
 		if vm.ID == "" {
 			return nil, fmt.Errorf("vm create returned HTTP %d without a vm id", status)
+		}
+		if status == http.StatusOK {
+			return nil, &AlreadyExistsError{ID: vm.ID, Status: vm.Status}
 		}
 		return &vm, nil
 	default:

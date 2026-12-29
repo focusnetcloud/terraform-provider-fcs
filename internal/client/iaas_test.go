@@ -59,7 +59,7 @@ func TestCreateIaasVdcNew(t *testing.T) {
 	}
 }
 
-func TestCreateIaasVdcIdempotentReapply(t *testing.T) {
+func TestCreateIaasVdcExisting(t *testing.T) {
 	srv := mockapi.New(testToken)
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
@@ -72,13 +72,8 @@ func TestCreateIaasVdcIdempotentReapply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first CreateIaasVdc: %v", err)
 	}
-	second, err := c.CreateIaasVdc(context.Background(), env.ID, client.IaasVdcSpec{Name: "prod"})
-	if err != nil {
-		t.Fatalf("idempotent CreateIaasVdc: %v", err)
-	}
-	if first.ID != second.ID {
-		t.Fatalf("expected existing vdc on reapply, got %s != %s", first.ID, second.ID)
-	}
+	_, err = c.CreateIaasVdc(context.Background(), env.ID, client.IaasVdcSpec{Name: "prod"})
+	wantAlreadyExists(t, err, first.ID)
 	if srv.IaasVdcCount() != 1 {
 		t.Fatalf("expected 1 IaaS-vDC after reapply, got %d", srv.IaasVdcCount())
 	}
@@ -117,7 +112,7 @@ func TestCreateIaasNetworkNewNormalizesCIDR(t *testing.T) {
 	}
 }
 
-func TestCreateIaasNetworkIdempotentReapply(t *testing.T) {
+func TestCreateIaasNetworkExisting(t *testing.T) {
 	srv := mockapi.New(testToken)
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
@@ -128,16 +123,8 @@ func TestCreateIaasNetworkIdempotentReapply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first CreateIaasNetwork: %v", err)
 	}
-	second, err := c.CreateIaasNetwork(context.Background(), envID, vdcID, spec)
-	if err != nil {
-		t.Fatalf("idempotent CreateIaasNetwork: %v", err)
-	}
-	if first.ID != second.ID {
-		t.Fatalf("expected existing network on reapply, got %s != %s", first.ID, second.ID)
-	}
-	if second.PolicyDefault != "allow" {
-		t.Fatalf("expected policy_default allow, got %q", second.PolicyDefault)
-	}
+	_, err = c.CreateIaasNetwork(context.Background(), envID, vdcID, spec)
+	wantAlreadyExists(t, err, first.ID)
 	if srv.IaasNetworkCount() != 1 {
 		t.Fatalf("expected 1 IaaS network after reapply, got %d", srv.IaasNetworkCount())
 	}

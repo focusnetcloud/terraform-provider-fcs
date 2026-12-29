@@ -191,7 +191,7 @@ func TestCreateEnvironmentDecodesNullTTLExpiresAt(t *testing.T) {
 	}
 }
 
-func TestCreateEnvironmentIdempotentReapply(t *testing.T) {
+func TestCreateEnvironmentExisting(t *testing.T) {
 	srv := mockapi.New(testToken)
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
@@ -200,22 +200,17 @@ func TestCreateEnvironmentIdempotentReapply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	second, err := c.CreateEnvironment(context.Background(), client.EnvironmentSpec{Name: "lab-bob"})
-	if err != nil {
-		t.Fatalf("idempotent re-apply must succeed (HTTP 200), got: %v", err)
-	}
-	if first.ID != second.ID {
-		t.Fatalf("idempotent create returned different ids: %s vs %s", first.ID, second.ID)
-	}
+	_, err = c.CreateEnvironment(context.Background(), client.EnvironmentSpec{Name: "lab-bob"})
+	wantAlreadyExists(t, err, first.ID)
 	if srv.EnvironmentCount() != 1 {
 		t.Fatalf("expected exactly 1 environment, got %d", srv.EnvironmentCount())
 	}
 }
 
-// TestCreateEnvironmentIdempotent200WithoutBody covers the contract gap:
+// TestCreateEnvironmentExisting200WithoutBody covers the contract gap:
 // the 200 response declares no content schema, so an empty body must be
 // resolved via the list endpoint.
-func TestCreateEnvironmentIdempotent200WithoutBody(t *testing.T) {
+func TestCreateEnvironmentExisting200WithoutBody(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/environments", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK) // empty body
@@ -228,12 +223,15 @@ func TestCreateEnvironmentIdempotent200WithoutBody(t *testing.T) {
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
 
-	env, err := c.CreateEnvironment(context.Background(), client.EnvironmentSpec{Name: "lab-eve"})
-	if err != nil {
-		t.Fatalf("CreateEnvironment with empty 200 body: %v", err)
-	}
-	if env.ID != "11111111-2222-4333-8444-555555555555" {
-		t.Fatalf("expected id from list fallback, got %q", env.ID)
+	_, err := c.CreateEnvironment(context.Background(), client.EnvironmentSpec{Name: "lab-eve"})
+	wantAlreadyExists(t, err, "11111111-2222-4333-8444-555555555555")
+}
+
+func wantAlreadyExists(t *testing.T, err error, id string) {
+	t.Helper()
+	var exists *client.AlreadyExistsError
+	if !errors.As(err, &exists) || exists.ID != id {
+		t.Fatalf("expected AlreadyExistsError for %s, got: %v", id, err)
 	}
 }
 

@@ -77,8 +77,8 @@ func iaasNetworkItemPath(envID, vdcID, networkID string) string {
 	return iaasNetworkCollectionPath(envID, vdcID) + "/" + url.PathEscape(networkID)
 }
 
-// CreateIaasVdc POSTs /v1/environments/{id}/iaas-vdcs. 202 and idempotent
-// 200 are both success.
+// CreateIaasVdc POSTs /v1/environments/{id}/iaas-vdcs. 202 is success; 200
+// (the vDC already exists) returns an *AlreadyExistsError.
 func (c *Client) CreateIaasVdc(ctx context.Context, envID string, spec IaasVdcSpec) (*IaasVdc, error) {
 	status, body, err := c.do(ctx, http.MethodPost, iaasVdcCollectionPath(envID), spec)
 	if err != nil {
@@ -92,6 +92,9 @@ func (c *Client) CreateIaasVdc(ctx context.Context, envID string, spec IaasVdcSp
 		}
 		if vdc.ID == "" {
 			return nil, fmt.Errorf("iaas vdc create returned HTTP %d without a vdc id", status)
+		}
+		if status == http.StatusOK {
+			return nil, &AlreadyExistsError{ID: vdc.ID, Status: vdc.Status}
 		}
 		return &vdc, nil
 	default:
@@ -130,8 +133,8 @@ func (c *Client) DeleteIaasVdc(ctx context.Context, envID, vdcID string) error {
 	}
 }
 
-// CreateIaasNetwork POSTs an IaaS-vDC network. 202 and idempotent 200 are
-// both success.
+// CreateIaasNetwork POSTs an IaaS-vDC network. 202 is success; 200 (the
+// network already exists) returns an *AlreadyExistsError.
 func (c *Client) CreateIaasNetwork(ctx context.Context, envID, vdcID string, spec IaasNetworkSpec) (*IaasNetwork, error) {
 	status, body, err := c.do(ctx, http.MethodPost, iaasNetworkCollectionPath(envID, vdcID), spec)
 	if err != nil {
@@ -145,6 +148,9 @@ func (c *Client) CreateIaasNetwork(ctx context.Context, envID, vdcID string, spe
 		}
 		if network.ID == "" {
 			return nil, fmt.Errorf("iaas network create returned HTTP %d without a network id", status)
+		}
+		if status == http.StatusOK {
+			return nil, &AlreadyExistsError{ID: network.ID, Status: network.Status}
 		}
 		return &network, nil
 	default:

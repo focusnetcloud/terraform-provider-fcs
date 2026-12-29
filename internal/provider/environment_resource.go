@@ -6,6 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
@@ -19,8 +20,9 @@ import (
 )
 
 var (
-	_ resource.Resource              = (*environmentResource)(nil)
-	_ resource.ResourceWithConfigure = (*environmentResource)(nil)
+	_ resource.Resource                = (*environmentResource)(nil)
+	_ resource.ResourceWithConfigure   = (*environmentResource)(nil)
+	_ resource.ResourceWithImportState = (*environmentResource)(nil)
 )
 
 // NewEnvironmentResource returns the fcs_environment resource.
@@ -53,7 +55,10 @@ func (r *environmentResource) Schema(_ context.Context, _ resource.SchemaRequest
 	resp.Schema = schema.Schema{
 		Description: "An FCS environment: the TTL/quota envelope for ephemeral resources. " +
 			"The server-side TTL reaper is authoritative for teardown; " +
-			"`terraform destroy` is advisory. Create is idempotent over (tenant, name).",
+			"`terraform destroy` deletes the environment and everything in it; " +
+			"the server finishes the teardown asynchronously. Create fails if the name is already taken; " +
+			"use `terraform import` to manage an existing environment. Leave `labels` and `ttl_seconds` " +
+			"unset for an imported environment, otherwise Terraform plans to delete and recreate it.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:    true,
@@ -64,7 +69,7 @@ func (r *environmentResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"name": schema.StringAttribute{
 				Required: true,
-				Description: "Environment name; idempotency key per tenant (max. 63 characters). " +
+				Description: "Environment name, unique per tenant (max. 63 characters). " +
 					"Changing it forces a new environment.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 63),
@@ -155,9 +160,12 @@ func (r *environmentResource) Create(ctx context.Context, req resource.CreateReq
 		spec.Labels = labels
 	}
 
-	// 202 (newly created) and 200 (idempotent re-apply over name) are both
-	// success per contract; the client normalizes them.
 	created, err := r.client.CreateEnvironment(ctx, spec)
+	if addAlreadyExistsError(&resp.Diagnostics, "fcs_environment",
+		"To manage it, run `terraform import fcs_environment.<name> {id}`. "+
+			"Remove `labels` and `ttl_seconds` before importing, otherwise Terraform plans to delete and recreate it.", err) {
+		return
+	}
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Could not create fcs_environment",
@@ -166,17 +174,9 @@ func (r *environmentResource) Create(ctx context.Context, req resource.CreateReq
 		return
 	}
 
-	// Read back the authoritative state.
-	env, err := r.client.GetEnvironment(ctx, created.ID)
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not read fcs_environment after create",
-			fmt.Sprintf("GET /v1/environments/%s failed: %s", created.ID, err),
-		)
-		return
-	}
-
-	applyEnvironment(env, &plan)
+	// The 202 response carries the same fields as GET. No read-back: a failed
+	// GET would leave the new environment without state.
+	applyEnvironment(created, &plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -235,6 +235,10 @@ func (r *environmentResource) Delete(ctx context.Context, req resource.DeleteReq
 			fmt.Sprintf("DELETE /v1/environments/%s failed: %s", state.ID.ValueString(), err),
 		)
 	}
+}
+
+func (r *environmentResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
 // applyEnvironment copies the stable contract fields of an API Environment

@@ -3,12 +3,12 @@
 page_title: "fcs_environment_egress Resource - FCS"
 subcategory: ""
 description: |-
-  An egress-allow rule for a cluster, applied through the central FCS NAT-GW egress ACLs (kube-ovn). All attributes force replacement; there is no in-place update. Destroy removes the rule and waits until it is reconciled away.
+  Discontinued, for existing Business clusters only. The API rejects Flex, Namespace and Dedicated clusters with HTTP 422. An egress-allow rule for a cluster, applied through the central FCS NAT-GW egress ACLs (kube-ovn). All attributes force replacement; there is no in-place update. Destroy removes the rule and waits until it is reconciled away.
 ---
 
 # fcs_environment_egress (Resource)
 
-An egress-allow rule for a cluster, applied through the central FCS NAT-GW egress ACLs (kube-ovn). All attributes force replacement; there is no in-place update. Destroy removes the rule and waits until it is reconciled away.
+Discontinued, for existing Business clusters only. The API rejects Flex, Namespace and Dedicated clusters with HTTP 422. An egress-allow rule for a cluster, applied through the central FCS NAT-GW egress ACLs (kube-ovn). All attributes force replacement; there is no in-place update. Destroy removes the rule and waits until it is reconciled away.
 
 
 

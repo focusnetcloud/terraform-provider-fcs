@@ -18,7 +18,7 @@ An IaaS-vDC service container for standalone Harvester VMs. The platform owns NA
 ### Required
 
 - `environment_id` (String) ID of the fcs_environment hosting this IaaS-vDC. Changing it forces a new vDC.
-- `name` (String) IaaS-vDC name; idempotency key per environment. Changing it forces a new vDC.
+- `name` (String) IaaS-vDC name, unique per environment. Changing it forces a new vDC.
 
 ### Optional
 

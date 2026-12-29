@@ -116,9 +116,9 @@ func clusterItemPath(envID, clusterID string) string {
 }
 
 // CreateCluster POSTs /v1/environments/{id}/clusters. 202 (newly created,
-// status=provisioning) and 200 (idempotent re-apply: the server is
-// idempotent over (environment, kind) and returns the existing non-terminal
-// cluster, even when the spec differs) are success.
+// status=provisioning) is success. 200 means a non-terminal cluster of this
+// (environment, kind) already exists, whatever its spec, and returns an
+// *AlreadyExistsError.
 func (c *Client) CreateCluster(ctx context.Context, envID string, spec ClusterSpec) (*Cluster, error) {
 	status, body, err := c.do(ctx, http.MethodPost, clusterCollectionPath(envID), spec)
 	if err != nil {
@@ -132,6 +132,9 @@ func (c *Client) CreateCluster(ctx context.Context, envID string, spec ClusterSp
 		}
 		if cl.ID == "" {
 			return nil, fmt.Errorf("cluster create returned HTTP %d without a cluster id", status)
+		}
+		if status == http.StatusOK {
+			return nil, &AlreadyExistsError{ID: cl.ID, Status: cl.Status}
 		}
 		return &cl, nil
 	default:

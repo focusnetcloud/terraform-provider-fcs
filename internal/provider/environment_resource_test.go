@@ -5,6 +5,8 @@ package provider
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -155,7 +157,7 @@ func TestUnitCreatePersistentNoTTL(t *testing.T) {
 	}
 }
 
-func TestUnitCreateIdempotentReapply(t *testing.T) {
+func TestUnitCreateExistingStoresNoState(t *testing.T) {
 	srv := mockapi.New(unitToken)
 	defer srv.Close()
 	r := newUnitResource(t, srv)
@@ -163,7 +165,7 @@ func TestUnitCreateIdempotentReapply(t *testing.T) {
 	objType := environmentObjectType(t, s)
 
 	plan := environmentValue(objType, map[string]tftypes.Value{
-		"name":        tftypes.NewValue(tftypes.String, "lab-idem"),
+		"name":        tftypes.NewValue(tftypes.String, "lab-existing"),
 		"ttl_seconds": tftypes.NewValue(tftypes.Number, int64(14400)),
 	})
 
@@ -172,15 +174,11 @@ func TestUnitCreateIdempotentReapply(t *testing.T) {
 		t.Fatalf("first create: %v", first.Diagnostics)
 	}
 	second := runCreate(t, r, s, plan) // HTTP 200 path
-	if second.Diagnostics.HasError() {
-		t.Fatalf("idempotent re-apply (HTTP 200) must succeed: %v", second.Diagnostics)
+	if !second.Diagnostics.HasError() {
+		t.Fatal("creating an existing environment (HTTP 200) must fail")
 	}
-
-	var s1, s2 environmentResourceModel
-	_ = first.State.Get(context.Background(), &s1)
-	_ = second.State.Get(context.Background(), &s2)
-	if s1.ID.ValueString() != s2.ID.ValueString() {
-		t.Fatalf("idempotent create must return the same id: %s vs %s", s1.ID.ValueString(), s2.ID.ValueString())
+	if !second.State.Raw.IsNull() {
+		t.Fatalf("existing environment must not reach state: %v", second.State.Raw)
 	}
 	if srv.EnvironmentCount() != 1 {
 		t.Fatalf("expected exactly 1 environment, got %d", srv.EnvironmentCount())
@@ -345,4 +343,63 @@ func containsAll(s string, subs ...string) bool {
 		}
 	}
 	return true
+}
+
+// A replacement under the same name can hit the environment that is still being
+// torn down: pointing at `terraform import` would adopt a dying environment.
+func TestUnitCreateWhilePreviousIsOffboarding(t *testing.T) {
+	const id = "11111111-2222-4333-8444-555555555555"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"` + id + `","name":"lab-replace","status":"offboarding"}`))
+	}))
+	defer srv.Close()
+	c, err := client.New(srv.URL, unitToken)
+	if err != nil {
+		t.Fatalf("client.New: %v", err)
+	}
+	s := environmentSchema(t)
+	resp := runCreate(t, &environmentResource{client: c}, s, environmentValue(environmentObjectType(t, s),
+		map[string]tftypes.Value{"name": tftypes.NewValue(tftypes.String, "lab-replace")}))
+
+	errs := resp.Diagnostics.Errors()
+	if len(errs) != 1 || !resp.State.Raw.IsNull() {
+		t.Fatalf("expected one error and no state: %v", resp.Diagnostics)
+	}
+	if errs[0].Summary() != "fcs_environment is still being deleted" ||
+		!containsAll(errs[0].Detail(), id, "still being deleted", "terraform apply") ||
+		strings.Contains(errs[0].Detail(), "terraform import") {
+		t.Fatalf("unexpected diagnostic: %s: %s", errs[0].Summary(), errs[0].Detail())
+	}
+}
+
+// A confirmed create (202) must reach state even if a later read would fail:
+// otherwise the next apply stops at "already exists".
+func TestUnitCreateStoresStateWithoutReadBack(t *testing.T) {
+	const id = "11111111-2222-4333-8444-555555555555"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"id":"` + id + `","name":"lab-noread","status":"active","ttl_expires_at":null,"created_at":"2030-01-01T14:00:00Z"}`))
+	}))
+	defer srv.Close()
+	c, err := client.New(srv.URL, unitToken)
+	if err != nil {
+		t.Fatalf("client.New: %v", err)
+	}
+	s := environmentSchema(t)
+	resp := runCreate(t, &environmentResource{client: c}, s, environmentValue(environmentObjectType(t, s),
+		map[string]tftypes.Value{"name": tftypes.NewValue(tftypes.String, "lab-noread")}))
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("create diagnostics: %v", resp.Diagnostics)
+	}
+	var state environmentResourceModel
+	if diags := resp.State.Get(context.Background(), &state); diags.HasError() {
+		t.Fatalf("state get: %v", diags)
+	}
+	if state.ID.ValueString() != id || state.Status.ValueString() != "active" || !state.TTLExpiresAt.IsNull() {
+		t.Fatalf("unexpected state: %+v", state)
+	}
 }

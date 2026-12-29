@@ -28,7 +28,7 @@ A standalone VM in the persistent tenant network, brokered by the FCS API. Creat
 - `harbor_artifact_id` (String) ID of an active fcs_harbor_artifact with kind vm_disk. The API imports its digest-pinned OCI artifact through CDI. Exactly one of image or harbor_artifact_id must be set. Changing it forces a new VM.
 - `image` (String) Catalog image name (see the fcs_images data source). Exactly one of image or harbor_artifact_id must be set. Changing it forces a new VM.
 - `memory_gb` (Number) Guest memory in GiB (default 4). Changing it forces a new VM.
-- `name` (String) VM name; idempotency key per environment. Server-generated when unset. Changing it forces a new VM.
+- `name` (String) VM name, unique per environment. Server-generated when unset. Changing it forces a new VM.
 - `network_id` (String) Optional IaaS-vDC network ID for standalone IaaS VM network binding. The network must be active server-side. Must be set together with vdc_id. Changing it forces a new VM.
 - `nic_network` (String) Legacy tenant network attachment (default "tenant"); the server picks NAD and IP. For IaaS-vDC networks set vdc_id/network_id and either set nic_network to "iaas" or "iaas-vdc", or leave the default "tenant" for backward-compatible API payloads. Changing it forces a new VM.
 - `running` (Boolean) Desired power state (default true). The only in-place updatable attribute: toggling it calls the power endpoint (stop/start).

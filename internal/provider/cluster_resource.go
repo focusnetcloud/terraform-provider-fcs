@@ -48,8 +48,9 @@ type clusterKind struct {
 	kind                 string // ClusterSpec.kind value sent to the API
 	typeSuffix           string // appended to the provider type name
 	description          string
-	sizing               bool // size / vcpu / ram_gb / storage_gb / k8s_version
-	dedicated            bool // cp_*/worker_*/pvc_storage_gb/rke2_version node-pool sizing
+	deprecation          string // set for discontinued products; existing clusters stay manageable
+	sizing               bool   // size / vcpu / ram_gb / storage_gb / k8s_version
+	dedicated            bool   // cp_*/worker_*/pvc_storage_gb/rke2_version node-pool sizing
 	defaultCreateTimeout time.Duration
 	defaultDeleteTimeout time.Duration // 0 falls back to the package defaultDeleteTimeout
 }
@@ -68,8 +69,13 @@ func NewBusinessClusterResource() resource.Resource {
 	return newClusterResource(clusterKind{
 		kind:       "business",
 		typeSuffix: "_business_cluster",
-		description: "An FCS Business cluster (dedicated virtual cluster) inside an " +
-			"environment. CIDRs, IPs and VLANs are allocated server-side.",
+		description: "Discontinued. An FCS Business cluster (dedicated virtual cluster) inside an " +
+			"environment. The API rejects new Business clusters with HTTP 409; use " +
+			"fcs_flex_cluster or fcs_dedicated_cluster instead. Existing clusters can still be " +
+			"read, imported and destroyed. CIDRs, IPs and VLANs are allocated server-side.",
+		deprecation: "Kubernetes Business is discontinued and new clusters are rejected by the API. " +
+			"Use fcs_flex_cluster or fcs_dedicated_cluster instead. Existing clusters can still be " +
+			"read, imported and destroyed.",
 		sizing:               true,
 		defaultCreateTimeout: 20 * time.Minute,
 	})
@@ -250,8 +256,9 @@ func (r *clusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 			"the cluster ID and Kubernetes API remain unchanged."
 	}
 	resp.Schema = schema.Schema{
-		Description: description,
-		Attributes:  attrs,
+		Description:        description,
+		DeprecationMessage: r.cfg.deprecation,
+		Attributes:         attrs,
 	}
 }
 
@@ -394,10 +401,13 @@ func (r *clusterResource) Create(ctx context.Context, req resource.CreateRequest
 		}
 	}
 
-	// 202 (newly created) and 200 (idempotent re-apply: the server is
-	// idempotent over (environment, kind) and returns the existing
-	// non-terminal cluster) are both success per contract.
 	created, err := r.client.CreateCluster(ctx, envID, spec)
+	typeName := "fcs" + r.cfg.typeSuffix
+	if addAlreadyExistsError(&resp.Diagnostics, typeName,
+		"To manage it, run `terraform import "+typeName+".<name> "+envID+"/{id}`."+
+			" Review the plan after the import: settings the API does not return can plan a replacement, which deletes it.", err) {
+		return
+	}
 	if err != nil {
 		resp.Diagnostics.AddError(
 			fmt.Sprintf("Could not create fcs%s", r.cfg.typeSuffix),

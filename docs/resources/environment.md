@@ -3,12 +3,12 @@
 page_title: "fcs_environment Resource - FCS"
 subcategory: ""
 description: |-
-  An FCS environment: the TTL/quota envelope for ephemeral resources. The server-side TTL reaper is authoritative for teardown; terraform destroy is advisory. Create is idempotent over (tenant, name).
+  An FCS environment: the TTL/quota envelope for ephemeral resources. The server-side TTL reaper is authoritative for teardown; terraform destroy deletes the environment and everything in it; the server finishes the teardown asynchronously. Create fails if the name is already taken; use terraform import to manage an existing environment. Leave labels and ttl_seconds unset for an imported environment, otherwise Terraform plans to delete and recreate it.
 ---
 
 # fcs_environment (Resource)
 
-An FCS environment: the TTL/quota envelope for ephemeral resources. The server-side TTL reaper is authoritative for teardown; `terraform destroy` is advisory. Create is idempotent over (tenant, name).
+An FCS environment: the TTL/quota envelope for ephemeral resources. The server-side TTL reaper is authoritative for teardown; `terraform destroy` deletes the environment and everything in it; the server finishes the teardown asynchronously. Create fails if the name is already taken; use `terraform import` to manage an existing environment. Leave `labels` and `ttl_seconds` unset for an imported environment, otherwise Terraform plans to delete and recreate it.
 
 
 
@@ -17,7 +17,7 @@ An FCS environment: the TTL/quota envelope for ephemeral resources. The server-s
 
 ### Required
 
-- `name` (String) Environment name; idempotency key per tenant (max. 63 characters). Changing it forces a new environment.
+- `name` (String) Environment name, unique per tenant (max. 63 characters). Changing it forces a new environment.
 
 ### Optional
 
@@ -30,3 +30,13 @@ An FCS environment: the TTL/quota envelope for ephemeral resources. The server-s
 - `id` (String) Server-assigned environment ID (UUID).
 - `status` (String) Lifecycle status: provisioning | active | error | offboarding | destroyed.
 - `ttl_expires_at` (String) Server-computed expiry timestamp (RFC 3339); null for persistent environments (no ttl_seconds).
+
+## Import
+
+Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+terraform import fcs_environment.example 11111111-2222-4333-8444-555555555555
+```

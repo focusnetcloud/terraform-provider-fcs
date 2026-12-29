@@ -21,15 +21,14 @@ resource "fcs_environment" "application" {
   name = "harbor-application"
 }
 
-resource "fcs_business_cluster" "application" {
+resource "fcs_flex_cluster" "application" {
   environment_id = fcs_environment.application.id
   size           = "S"
-  k8s_version    = "v1.35.3-k3s1"
 }
 
 ephemeral "fcs_cluster_kubeconfig" "application" {
   environment_id = fcs_environment.application.id
-  cluster_id     = fcs_business_cluster.application.id
+  cluster_id     = fcs_flex_cluster.application.id
 }
 
 provider "kubernetes" {
@@ -56,7 +55,7 @@ resource "fcs_harbor_artifact" "application" {
 
 resource "fcs_harbor_registry_binding" "application" {
   environment_id   = fcs_environment.application.id
-  cluster_id       = fcs_business_cluster.application.id
+  cluster_id       = fcs_flex_cluster.application.id
   namespace        = kubernetes_namespace_v1.application.metadata[0].name
   secret_name      = "fcs-harbor-pull"
   service_accounts = ["default"]

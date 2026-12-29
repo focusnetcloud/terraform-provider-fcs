@@ -92,6 +92,17 @@ func (e *APIError) Error() string {
 	return b.String()
 }
 
+// AlreadyExistsError is returned by the Create calls when the API answers 200:
+// the resource was there before this request and must not be adopted.
+type AlreadyExistsError struct {
+	ID     string
+	Status string
+}
+
+func (e *AlreadyExistsError) Error() string {
+	return "resource already exists (ID " + e.ID + ")"
+}
+
 // IsNotFound reports whether err is an APIError with HTTP status 404.
 func IsNotFound(err error) bool {
 	var apiErr *APIError
@@ -332,15 +343,14 @@ func apiError(status int, body []byte) *APIError {
 	return e
 }
 
-// CreateEnvironment POSTs /v1/environments. Both 202 (newly created; the
-// server provisions environments synchronously today, so the status may
-// already be active) and 200 (idempotent re-apply: the environment with
-// this name already exists for the tenant) are success responses.
+// CreateEnvironment POSTs /v1/environments. 202 (newly created; the server
+// provisions environments synchronously today, so the status may already be
+// active) is success. 200 means an environment with this name already exists
+// for the tenant and returns an *AlreadyExistsError.
 //
-// The 200 response carries no declared content schema in the contract; the
-// server is expected to return the existing Environment for an idempotent
-// re-apply. If the body is empty or lacks an id, the client falls back
-// to listing environments and matching by name.
+// The 200 response carries no declared content schema in the contract. If the
+// body is empty or lacks an id, the client lists environments and matches by
+// name to find the ID.
 func (c *Client) CreateEnvironment(ctx context.Context, spec EnvironmentSpec) (*Environment, error) {
 	status, body, err := c.do(ctx, http.MethodPost, "/v1/environments", spec)
 	if err != nil {
@@ -355,6 +365,9 @@ func (c *Client) CreateEnvironment(ctx context.Context, spec EnvironmentSpec) (*
 			}
 		}
 		if env.ID != "" {
+			if status == http.StatusOK {
+				return nil, &AlreadyExistsError{ID: env.ID, Status: env.Status}
+			}
 			return &env, nil
 		}
 		// Contract gap: 200 without body — resolve via list + name match.
@@ -364,6 +377,9 @@ func (c *Client) CreateEnvironment(ctx context.Context, spec EnvironmentSpec) (*
 		}
 		for i := range envs {
 			if envs[i].Name == spec.Name {
+				if status == http.StatusOK {
+					return nil, &AlreadyExistsError{ID: envs[i].ID, Status: envs[i].Status}
+				}
 				return &envs[i], nil
 			}
 		}

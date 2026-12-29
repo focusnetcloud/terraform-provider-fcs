@@ -70,7 +70,11 @@ func (r *egressResource) Metadata(_ context.Context, req resource.MetadataReques
 
 func (r *egressResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "An egress-allow rule for a cluster, applied through the central FCS NAT-GW " +
+		DeprecationMessage: "This resource only works with Kubernetes Business clusters, which are discontinued. " +
+			"The API rejects it for Flex, Namespace and Dedicated clusters.",
+		Description: "Discontinued, for existing Business clusters only. The API rejects Flex, Namespace and " +
+			"Dedicated clusters with HTTP 422. " +
+			"An egress-allow rule for a cluster, applied through the central FCS NAT-GW " +
 			"egress ACLs (kube-ovn). All attributes force replacement; there is no in-place " +
 			"update. Destroy removes the rule and waits until it is reconciled away.",
 		Attributes: map[string]schema.Attribute{

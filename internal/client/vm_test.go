@@ -2,7 +2,7 @@ package client_test
 
 // Tests for the VM sub-API client and the mock's VM status machine
 // (provisioning -> active|stopped after N GETs; power stop/start flips the
-// status; DELETE -> destroyed -> 404; idempotent re-POST over name;
+// status; DELETE -> destroyed -> 404; 200 for an existing name;
 // unknown image -> 422).
 
 import (
@@ -93,7 +93,7 @@ func TestCreateVmGeneratesNameWhenEmpty(t *testing.T) {
 	}
 }
 
-func TestCreateVmIdempotentReapply(t *testing.T) {
+func TestCreateVmExisting(t *testing.T) {
 	srv := mockapi.New(testToken)
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
@@ -104,13 +104,8 @@ func TestCreateVmIdempotentReapply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first CreateVm: %v", err)
 	}
-	second, err := c.CreateVm(context.Background(), envID, spec)
-	if err != nil {
-		t.Fatalf("idempotent re-POST: %v", err)
-	}
-	if first.ID != second.ID {
-		t.Fatalf("expected the existing vm on re-POST, got %s != %s", first.ID, second.ID)
-	}
+	_, err = c.CreateVm(context.Background(), envID, spec)
+	wantAlreadyExists(t, err, first.ID)
 	if srv.VmCount() != 1 {
 		t.Fatalf("expected 1 vm after re-POST, got %d", srv.VmCount())
 	}

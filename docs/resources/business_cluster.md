@@ -3,12 +3,12 @@
 page_title: "fcs_business_cluster Resource - FCS"
 subcategory: ""
 description: |-
-  An FCS Business cluster (dedicated virtual cluster) inside an environment. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
+  Discontinued. An FCS Business cluster (dedicated virtual cluster) inside an environment. The API rejects new Business clusters with HTTP 409; use fcs_flex_cluster or fcs_dedicated_cluster instead. Existing clusters can still be read, imported and destroyed. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
 ---
 
 # fcs_business_cluster (Resource)
 
-An FCS Business cluster (dedicated virtual cluster) inside an environment. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
+Discontinued. An FCS Business cluster (dedicated virtual cluster) inside an environment. The API rejects new Business clusters with HTTP 409; use fcs_flex_cluster or fcs_dedicated_cluster instead. Existing clusters can still be read, imported and destroyed. CIDRs, IPs and VLANs are allocated server-side. Create is asynchronous: the provider polls until status=active. Destroy polls until the cluster is gone so the environment is only torn down afterwards. Import uses <environment_id>/<cluster_id>. Sizing is read back from the API and changes are applied in place; the cluster ID and Kubernetes API remain unchanged.
 
 
 

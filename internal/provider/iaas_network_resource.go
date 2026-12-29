@@ -96,7 +96,7 @@ func (r *iaasNetworkResource) Schema(ctx context.Context, _ resource.SchemaReque
 			},
 			"name": schema.StringAttribute{
 				Required:    true,
-				Description: "Network name; idempotency key per vDC. Changing it forces a new network.",
+				Description: "Network name, unique per vDC. Changing it forces a new network.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 63),
 					stringvalidator.RegexMatches(hostnamePrefixPattern, "must be a DNS-label style name"),
@@ -212,6 +212,10 @@ func (r *iaasNetworkResource) Create(ctx context.Context, req resource.CreateReq
 		plan.VdcID.ValueString(),
 		spec,
 	)
+	if addAlreadyExistsError(&resp.Diagnostics, "fcs_iaas_network",
+		"Check it with GET /v1/environments/"+plan.EnvironmentID.ValueString()+"/iaas-vdcs/"+plan.VdcID.ValueString()+"/networks/{id}. Choose another name only if you want a second one.", err) {
+		return
+	}
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Could not create fcs_iaas_network",

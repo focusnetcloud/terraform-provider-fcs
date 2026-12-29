@@ -108,7 +108,7 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 			"name": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
-				Description: "VM name; idempotency key per environment. Server-generated when " +
+				Description: "VM name, unique per environment. Server-generated when " +
 					"unset. Changing it forces a new VM.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 63),
@@ -362,9 +362,12 @@ func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, res
 		NetworkID:            networkID.ValueString(),
 	}
 
-	// 202 (newly created) and 200 (idempotent re-POST over name) are both
-	// success per contract.
 	created, err := r.client.CreateVm(ctx, envID, spec)
+	if addAlreadyExistsError(&resp.Diagnostics, "fcs_vm",
+		"To manage it, run `terraform import fcs_vm.<name> "+envID+"/{id}`."+
+			" Review the plan after the import: settings the API does not return can plan a replacement, which deletes it.", err) {
+		return
+	}
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Could not create fcs_vm",

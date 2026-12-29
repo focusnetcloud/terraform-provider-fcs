@@ -1,13 +1,11 @@
 # Full small-sizing smoke setup for the FCS Terraform provider.
 #
-# It exercises every FCS resource family once:
+# It exercises these FCS resources once:
 # - environment envelope
 # - VM
 # - namespace
 # - flex cluster
-# - business cluster
 # - dedicated cluster
-# - ingress and egress on the business cluster
 #
 # Use a unique run_id for real DEV smoke runs so resource names remain
 # idempotent for retries but do not collide with other operators.
@@ -116,16 +114,6 @@ resource "fcs_flex_cluster" "small" {
   }
 }
 
-resource "fcs_business_cluster" "small" {
-  environment_id = fcs_environment.smoke.id
-  size           = "S"
-
-  timeouts = {
-    create = "20m"
-    delete = "15m"
-  }
-}
-
 resource "fcs_dedicated_cluster" "small" {
   environment_id = fcs_environment.smoke.id
 
@@ -143,33 +131,6 @@ resource "fcs_dedicated_cluster" "small" {
   }
 }
 
-resource "fcs_environment_ingress" "business_https" {
-  environment_id  = fcs_environment.smoke.id
-  cluster_id      = fcs_business_cluster.small.id
-  service         = "frontend"
-  port            = 443
-  tls             = "auto"
-  hostname_prefix = "tf-${var.run_id}"
-
-  timeouts = {
-    create = "5m"
-    delete = "15m"
-  }
-}
-
-resource "fcs_environment_egress" "business_dns" {
-  environment_id   = fcs_environment.smoke.id
-  cluster_id       = fcs_business_cluster.small.id
-  destination_cidr = "1.1.1.1/32"
-  protocol         = "udp"
-  port_range       = "53"
-
-  timeouts = {
-    create = "5m"
-    delete = "15m"
-  }
-}
-
 output "environment_id" {
   value = fcs_environment.smoke.id
 }
@@ -178,16 +139,8 @@ output "vm_ip" {
   value = fcs_vm.small.vm_ip
 }
 
-output "business_cluster_api" {
-  value = fcs_business_cluster.small.api_server_url
-}
-
 output "dedicated_cluster_api" {
   value = fcs_dedicated_cluster.small.api_server_url
-}
-
-output "ingress_url" {
-  value = fcs_environment_ingress.business_https.public_url
 }
 
 output "quota_summary" {

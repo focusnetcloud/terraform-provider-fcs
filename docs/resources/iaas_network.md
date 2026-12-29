@@ -19,7 +19,7 @@ A VM network inside an fcs_iaas_vdc. The platform owns KubeOVN subnet, Harvester
 
 - `cidr` (String) VM network CIDR. Changing it forces a new network.
 - `environment_id` (String) ID of the fcs_environment hosting the IaaS-vDC. Changing it forces a new network.
-- `name` (String) Network name; idempotency key per vDC. Changing it forces a new network.
+- `name` (String) Network name, unique per vDC. Changing it forces a new network.
 - `vdc_id` (String) ID of the fcs_iaas_vdc containing this network. Changing it forces a new network.
 
 ### Optional

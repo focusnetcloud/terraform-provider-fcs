@@ -39,10 +39,10 @@ data "fcs_images" "catalog" {}
 data "fcs_quota" "tenant" {}
 
 # TTL envelope: one environment per attendee (server-side reaper is
-# authoritative; terraform destroy is advisory).
+# authoritative; terraform destroy deletes it earlier, with everything in it).
 resource "fcs_environment" "attendee" {
   for_each    = toset(var.attendees)
-  name        = "lab-${each.key}" # idempotency key per tenant — re-apply safe
+  name        = "lab-${each.key}" # unique per tenant
   ttl_seconds = 14400             # 4h — ephemeral opt-in; omit for a persistent env
 }
 

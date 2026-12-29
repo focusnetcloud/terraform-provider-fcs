@@ -27,18 +27,18 @@ provider "fcs" {
 
 # Environments are PERSISTENT by default (no ttl_seconds -> no expiry, never reaped)
 # — that is what a normal customer with long-lived resources wants.
-resource "fcs_environment" "prod" {
-  name = "prod"
+resource "fcs_environment" "demo" {
+  name = "demo"
   labels = {
     team = "platform"
   }
 }
 
 # Ephemeral env (opt-in): set ttl_seconds and the server-side TTL reaper tears it
-# down after expiry (terraform destroy is advisory).
+# down after expiry. terraform destroy deletes it earlier, with everything in it.
 resource "fcs_environment" "attendee" {
   for_each    = toset(var.attendees)
-  name        = "lab-${each.key}" # idempotency key per tenant — re-apply safe
+  name        = "lab-${each.key}" # unique per tenant
   ttl_seconds = 14400             # 4h — omit this line for a persistent environment
 
   labels = {

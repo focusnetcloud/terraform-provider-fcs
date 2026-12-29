@@ -3,12 +3,12 @@
 page_title: "fcs_environment_ingress Resource - FCS"
 subcategory: ""
 description: |-
-  Exposes a business cluster's service externally through the central FCS NAT-GW (DNAT on the cluster's existing public IP — no extra public IP is bound). All attributes force replacement; there is no in-place update. Destroy removes the DNAT rule and waits until it is reconciled away.
+  Discontinued, for existing Business clusters only. Use fcs_published_app instead. Exposes a business cluster's service externally through the central FCS NAT-GW (DNAT on the cluster's existing public IP — no extra public IP is bound). All attributes force replacement; there is no in-place update. Destroy removes the DNAT rule and waits until it is reconciled away.
 ---
 
 # fcs_environment_ingress (Resource)
 
-Exposes a business cluster's service externally through the central FCS NAT-GW (DNAT on the cluster's existing public IP — no extra public IP is bound). All attributes force replacement; there is no in-place update. Destroy removes the DNAT rule and waits until it is reconciled away.
+Discontinued, for existing Business clusters only. Use fcs_published_app instead. Exposes a business cluster's service externally through the central FCS NAT-GW (DNAT on the cluster's existing public IP — no extra public IP is bound). All attributes force replacement; there is no in-place update. Destroy removes the DNAT rule and waits until it is reconciled away.
 
 
 

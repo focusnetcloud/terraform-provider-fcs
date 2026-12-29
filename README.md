@@ -11,17 +11,20 @@ Current scope:
 - `fcs_vm`
 - `fcs_namespace`
 - `fcs_flex_cluster`
-- `fcs_business_cluster`
 - `fcs_dedicated_cluster`
 - `fcs_iaas_vdc`
 - `fcs_iaas_network`
 - `fcs_published_app`
-- `fcs_environment_ingress`
-- `fcs_environment_egress`
 - `fcs_harbor_artifact`
 - `fcs_harbor_registry_binding`
 - `fcs_quota` and `fcs_images` data sources
 - ephemeral `fcs_cluster_kubeconfig` credentials for Terraform >= 1.10
+
+Kubernetes Business is discontinued and the API rejects new clusters.
+`fcs_business_cluster`, `fcs_environment_ingress` and `fcs_environment_egress`
+only work with existing Business clusters. Use `fcs_flex_cluster` or
+`fcs_dedicated_cluster` for clusters and `fcs_published_app` to publish a
+service from a Free namespace or Flex cluster.
 
 > Distributed from `github.com/focusnetcloud/terraform-provider-fcs` and
 > published to the public Terraform Registry as `focusnetcloud/fcs`
@@ -54,8 +57,7 @@ make testacc    # TF_ACC=1 acceptance tests (needs a terraform CLI in PATH)
 The repository also carries HCL examples under `examples/`. The
 `examples/full-smoke` configuration is the canonical small-sizing smoke setup
 for an explicitly approved live run: it provisions one environment, one VM, one
-namespace, one flex cluster, one business cluster, one dedicated cluster, plus
-ingress and egress on the business cluster.
+namespace, one flex cluster and one dedicated cluster.
 
 The `examples/iaas-vdc` configuration covers the standalone IaaS-vDC intent
 path: one persistent environment, one service-scoped IaaS-vDC, and one VM
@@ -111,18 +113,18 @@ provider "fcs" {
 
 # Persistent environment (DEFAULT): omit ttl_seconds -> no expiry, never reaped.
 # This is what a normal customer with long-lived resources wants.
-resource "fcs_environment" "prod" {
-  name = "prod"
+resource "fcs_environment" "demo" {
+  name = "demo"
   labels = {
     team = "platform"
   }
 }
 
 # Ephemeral environment (opt-in): set ttl_seconds -> the server-side reaper tears
-# it down after expiry (terraform destroy is advisory).
+# it down after expiry. terraform destroy deletes it earlier, with everything in it.
 resource "fcs_environment" "attendee" {
   for_each    = toset(var.attendees)
-  name        = "lab-${each.key}" # idempotency key per tenant — re-apply safe
+  name        = "lab-${each.key}" # unique per tenant
   ttl_seconds = 14400             # 4h (300..604800) — omit for a persistent env
 
   labels = {
@@ -151,17 +153,17 @@ forces a replacement. Computed attributes: `id`, `status`
 ## IaaS-vDC Intent Example
 
 ```hcl
-resource "fcs_environment" "prod" {
-  name = "prod"
+resource "fcs_environment" "demo" {
+  name = "demo"
 }
 
 resource "fcs_iaas_vdc" "prod" {
-  environment_id = fcs_environment.prod.id
+  environment_id = fcs_environment.demo.id
   name           = "prod"
 }
 
 resource "fcs_iaas_network" "web" {
-  environment_id = fcs_environment.prod.id
+  environment_id = fcs_environment.demo.id
   vdc_id         = fcs_iaas_vdc.prod.id
   name           = "web"
   cidr           = "10.80.1.0/24"
@@ -172,7 +174,7 @@ resource "fcs_iaas_network" "web" {
 }
 
 resource "fcs_vm" "web01" {
-  environment_id = fcs_environment.prod.id
+  environment_id = fcs_environment.demo.id
   image          = "coriolis-worker-ubuntu2204-qga"
   name           = "web01"
   nic_network    = "iaas"
@@ -282,6 +284,24 @@ an out-of-band numeric resize back to the original T-shirt alias. The provider
 therefore keeps the configured alias in state; use custom numeric sizing when
 Terraform must detect and reconcile sizing drift.
 
+## Existing resources
+
+For environment, namespace, clusters, VM, IaaS vDC and vDC network, creating a
+resource that already exists fails; the provider never adopts it on its own.
+Other resources, such as `fcs_published_app` and ingress or egress rules, still
+adopt an existing entry with the same key (for an ingress: environment, cluster
+and hostname prefix), and `terraform destroy` then deletes it. To manage an
+existing environment, import it by its ID:
+
+```sh
+terraform import fcs_environment.demo '<environment_id>'
+```
+
+Leave `labels` and `ttl_seconds` out of the configuration of an imported
+environment. The API does not return them, so setting them plans a replacement,
+which deletes the environment and its contents. `fcs_iaas_vdc` and
+`fcs_iaas_network` cannot be imported; choose another name instead.
+
 ## Full Small-Smoke Example
 
 For a complete product-path smoke run. This uses the public FCS API endpoint and
@@ -308,10 +328,7 @@ small:
   smoke image `coriolis-worker-ubuntu2204-qga`
 - namespace: fixed free-tier sizing
 - flex cluster: 1 vCPU, 2 GiB RAM, 20 GiB storage
-- business cluster: `size = "S"`
 - dedicated cluster: one control-plane node, 4 vCPU, 8 GiB RAM, 50 GiB PVC
-- ingress and egress: attached to the business cluster, because flex/namespace
-  do not own a dedicated workload CIDR for egress
 
 ## Local development override
 

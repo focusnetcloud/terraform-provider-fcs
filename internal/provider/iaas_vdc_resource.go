@@ -80,7 +80,7 @@ func (r *iaasVdcResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"name": schema.StringAttribute{
 				Required: true,
-				Description: "IaaS-vDC name; idempotency key per environment. " +
+				Description: "IaaS-vDC name, unique per environment. " +
 					"Changing it forces a new vDC.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 63),
@@ -173,6 +173,10 @@ func (r *iaasVdcResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 	spec := client.IaasVdcSpec{Name: plan.Name.ValueString(), Labels: labels}
 	created, err := r.client.CreateIaasVdc(ctx, plan.EnvironmentID.ValueString(), spec)
+	if addAlreadyExistsError(&resp.Diagnostics, "fcs_iaas_vdc",
+		"Check it with GET /v1/environments/"+plan.EnvironmentID.ValueString()+"/iaas-vdcs/{id}. Choose another name only if you want a second one.", err) {
+		return
+	}
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Could not create fcs_iaas_vdc",

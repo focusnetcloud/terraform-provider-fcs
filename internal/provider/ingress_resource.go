@@ -59,7 +59,10 @@ func (r *ingressResource) Metadata(_ context.Context, req resource.MetadataReque
 
 func (r *ingressResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Exposes a business cluster's service externally through the central FCS " +
+		DeprecationMessage: "This resource only works with Kubernetes Business clusters, which are discontinued. " +
+			"Use fcs_published_app to publish a service from a Free namespace or Flex cluster.",
+		Description: "Discontinued, for existing Business clusters only. Use fcs_published_app instead. " +
+			"Exposes a business cluster's service externally through the central FCS " +
 			"NAT-GW (DNAT on the cluster's existing public IP — no extra public IP is bound). " +
 			"All attributes force replacement; there is no in-place update. Destroy removes the " +
 			"DNAT rule and waits until it is reconciled away.",

@@ -2,7 +2,7 @@ package client_test
 
 // Tests for the cluster sub-API client and the mock's cluster status
 // machine (provisioning -> active after N GETs; DELETE -> destroyed ->
-// 404; idempotent re-POST over (environment, kind)).
+// 404; 200 for an existing (environment, kind)).
 
 import (
 	"context"
@@ -53,7 +53,7 @@ func TestCreateClusterNew(t *testing.T) {
 	}
 }
 
-func TestCreateClusterIdempotentReapply(t *testing.T) {
+func TestCreateClusterExisting(t *testing.T) {
 	srv := mockapi.New(testToken)
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
@@ -64,13 +64,8 @@ func TestCreateClusterIdempotentReapply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	second, err := c.CreateCluster(context.Background(), envID, spec)
-	if err != nil {
-		t.Fatalf("idempotent re-POST (HTTP 200) must succeed: %v", err)
-	}
-	if first.ID != second.ID {
-		t.Fatalf("idempotent re-POST returned different ids: %s vs %s", first.ID, second.ID)
-	}
+	_, err = c.CreateCluster(context.Background(), envID, spec)
+	wantAlreadyExists(t, err, first.ID)
 	if srv.ClusterCount() != 1 {
 		t.Fatalf("expected exactly 1 cluster, got %d", srv.ClusterCount())
 	}
@@ -152,11 +147,10 @@ func TestResizeClusterRejectsStorageShrink(t *testing.T) {
 	}
 }
 
-// TestCreateClusterIdempotentSameKindDifferentSpec: the server is idempotent
-// over (environment, kind) — a re-POST with a *different* spec still returns
-// the existing non-terminal cluster (200) instead of a 409; 409 is reserved
-// for real quota cases.
-func TestCreateClusterIdempotentSameKindDifferentSpec(t *testing.T) {
+// TestCreateClusterExistingSameKindDifferentSpec: a re-POST with a *different*
+// spec hits the existing non-terminal cluster (200) instead of a 409; 409 is
+// reserved for real quota cases.
+func TestCreateClusterExistingSameKindDifferentSpec(t *testing.T) {
 	srv := mockapi.New(testToken)
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
@@ -166,13 +160,8 @@ func TestCreateClusterIdempotentSameKindDifferentSpec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	second, err := c.CreateCluster(context.Background(), envID, client.ClusterSpec{Kind: "business", Size: "M"})
-	if err != nil {
-		t.Fatalf("same-kind re-POST with a different spec must return the existing cluster (200): %v", err)
-	}
-	if second.ID != first.ID {
-		t.Fatalf("expected the existing cluster on same-kind re-POST, got %s != %s", second.ID, first.ID)
-	}
+	_, err = c.CreateCluster(context.Background(), envID, client.ClusterSpec{Kind: "business", Size: "M"})
+	wantAlreadyExists(t, err, first.ID)
 	if srv.ClusterCount() != 1 {
 		t.Fatalf("expected exactly 1 cluster, got %d", srv.ClusterCount())
 	}
@@ -238,9 +227,9 @@ func TestCreateClusterDedicated(t *testing.T) {
 	}
 }
 
-// TestCreateClusterDedicatedIdempotent: re-POST over (environment, kind) for a
-// dedicated cluster returns the existing one (200), even with a different spec.
-func TestCreateClusterDedicatedIdempotent(t *testing.T) {
+// TestCreateClusterDedicatedExisting: re-POST over (environment, kind) for a
+// dedicated cluster reports the existing one, even with a different spec.
+func TestCreateClusterDedicatedExisting(t *testing.T) {
 	srv := mockapi.New(testToken)
 	defer srv.Close()
 	c := newTestClient(t, srv.URL, testToken)
@@ -252,15 +241,10 @@ func TestCreateClusterDedicatedIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	second, err := c.CreateCluster(context.Background(), envID, client.ClusterSpec{
+	_, err = c.CreateCluster(context.Background(), envID, client.ClusterSpec{
 		Kind: "dedicated", CPNodes: 3, CPVcpu: 8, CPRamGB: 16, WorkerNodes: 3,
 	})
-	if err != nil {
-		t.Fatalf("idempotent re-POST with a different spec must succeed (200): %v", err)
-	}
-	if first.ID != second.ID {
-		t.Fatalf("idempotent re-POST returned different ids: %s vs %s", first.ID, second.ID)
-	}
+	wantAlreadyExists(t, err, first.ID)
 	if srv.ClusterCount() != 1 {
 		t.Fatalf("expected exactly 1 cluster, got %d", srv.ClusterCount())
 	}
